@@ -1,7 +1,7 @@
 extends RefCounted
 ## Compact one-cell armoured launch with a forward gun and roof searchlight.
 
-const SHIP_BUILDER := preload("res://leviathan.gd")
+const SHIP_BUILDER := preload("res://scripts/leviathan.gd")
 static var variants: Dictionary = {}
 
 static func build(enemy: bool, sunk: bool) -> MeshInstance3D:

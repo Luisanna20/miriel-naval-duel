@@ -8,8 +8,8 @@ const ENEMY_ORIGIN := Vector2(830, 245)
 const FLEET := [4, 3, 3, 2, 2, 2, 1, 1, 1, 1]
 const WATER_SHADER := preload("res://shaders/sea_surface_2d.gdshader")
 const WATER_RIPPLE_NORMAL := preload("res://assets/water_ripple_normal.tres")
-const AUDIO_DIRECTOR_SCRIPT := preload("res://audio_director.gd")
-const LOCALIZATION_SCRIPT := preload("res://localization.gd")
+const AUDIO_DIRECTOR_SCRIPT := preload("res://scripts/audio_director.gd")
+const LOCALIZATION_SCRIPT := preload("res://scripts/localization.gd")
 
 enum Phase { PREPARE, PLAYER_TURN, PLAYER_ANIM, AI_THINK, AI_ANIM, OVER }
 
@@ -564,12 +564,12 @@ func add_ship_model(model_root: Node3D, ship_id: int, ship: Dictionary, enemy: b
 
 func create_ship_model(length: int, enemy: bool, sunk: bool) -> Node3D:
 	if length == 4:
-		return preload("res://leviathan.gd").build(enemy, sunk)
+		return preload("res://scripts/leviathan.gd").build(enemy, sunk)
 	if length == 3:
-		return preload("res://burevestnik.gd").build(enemy, sunk)
+		return preload("res://scripts/burevestnik.gd").build(enemy, sunk)
 	if length == 2:
-		return preload("res://igla.gd").build(enemy, sunk)
-	return preload("res://shmel.gd").build(enemy, sunk)
+		return preload("res://scripts/igla.gd").build(enemy, sunk)
+	return preload("res://scripts/shmel.gd").build(enemy, sunk)
 
 
 func new_battle() -> void:

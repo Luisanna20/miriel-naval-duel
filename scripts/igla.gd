@@ -1,7 +1,7 @@
 extends RefCounted
 ## Two-cell destroyer, with a forward gun and three aft torpedo tubes.
 
-const SHIP_BUILDER := preload("res://leviathan.gd")
+const SHIP_BUILDER := preload("res://scripts/leviathan.gd")
 static var variants: Dictionary = {}
 
 static func build(enemy: bool, sunk: bool) -> MeshInstance3D:
