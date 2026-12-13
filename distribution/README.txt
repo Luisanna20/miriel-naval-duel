@@ -1,4 +1,4 @@
-MIRIEL: NAVAL DUEL — TEST BUILD 0.3.0
+MIRIEL: NAVAL DUEL — v1.0.0
 Windows x64
 
 РУССКИЙ
@@ -38,4 +38,4 @@ You can reroll the fleet before battle. A hit grants an additional shot.
 For manual placement, select the corresponding button. Left click places or
 picks up a ship. Right click or R rotates it. Close the game window to exit.
 
-Test build by Katarina & Miriel, 2026.
+Release v1.0.0 by Katarina, Miriel & Yana, 2026.
