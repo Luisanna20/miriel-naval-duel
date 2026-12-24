@@ -4,7 +4,7 @@
 
 A classic 10×10 Battleship naval duel built in **Godot 4.6** with procedural 3D ship models, animated ocean shaders, a fair probabilistic AI, and original soundtrack.
 
-**[Download Windows Portable (v1.0.0)](https://github.com/Luisanna20/miriel-naval-duel/releases/latest)** — no Godot installation required.
+**[Download Windows Portable (v1.0.1)](https://github.com/Luisanna20/miriel-naval-duel/releases/latest)** — no Godot installation required.
 
 ## Highlights
 

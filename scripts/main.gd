@@ -10,6 +10,8 @@ const WATER_SHADER := preload("res://shaders/sea_surface_2d.gdshader")
 const WATER_RIPPLE_NORMAL := preload("res://assets/water_ripple_normal.tres")
 const AUDIO_DIRECTOR_SCRIPT := preload("res://scripts/audio_director.gd")
 const LOCALIZATION_SCRIPT := preload("res://scripts/localization.gd")
+const RESTART_CONFIRM_TIME := 3.0
+const RESTART_DOUBLE_CLICK_GUARD := 0.4
 
 enum Phase { PREPARE, PLAYER_TURN, PLAYER_ANIM, AI_THINK, AI_ANIM, OVER }
 
@@ -43,6 +45,8 @@ var reroll_button: Button
 var start_button: Button
 var restart_button: Button
 var water_layer: ColorRect
+var board_layer: Node2D
+var wash_layer: ColorRect
 var player_ship_viewport: SubViewport
 var enemy_ship_viewport: SubViewport
 var player_model_root: Node3D
@@ -68,6 +72,8 @@ var status_key := ""
 var status_values: Array = []
 var helper_key := ""
 var helper_values: Array = []
+var helper_flavor_key := ""
+var restart_confirm := 0.0
 var angled_camera := false
 var manual_mode := false
 var manual_horizontal := true
@@ -131,7 +137,7 @@ func apply_language() -> void:
 	reroll_button.text = localization.text("RANDOM_FLEET")
 	manual_button.text = localization.text("MANUAL_SETUP")
 	start_button.text = localization.text("START")
-	restart_button.text = localization.text("NEW_BATTLE")
+	update_restart_button()
 	audio_title_label.text = localization.text("AUDIO_TITLE")
 	audio_music_label.text = localization.text("MUSIC")
 	audio_effects_label.text = localization.text("EFFECTS")
@@ -142,7 +148,7 @@ func apply_language() -> void:
 	if not status_key.is_empty():
 		status_label.text = localization.text(status_key, status_values)
 	if not helper_key.is_empty():
-		helper_label.text = localization.text(helper_key, helper_values)
+		update_helper_label()
 	# Reordering the hidden overlay invalidates Godot's cached fallback glyphs
 	# and button canvases after a live Cyrillic language change.
 	move_child(settings_overlay, 0)
@@ -158,10 +164,35 @@ func set_status(key: String, values: Array = []) -> void:
 	status_label.text = localization.text(key, values)
 
 
-func set_helper(key: String, values: Array = []) -> void:
+func set_helper(key: String, values: Array = [], flavor_key := "") -> void:
 	helper_key = key
 	helper_values = values.duplicate()
-	helper_label.text = localization.text(key, values)
+	helper_flavor_key = flavor_key
+	update_helper_label()
+
+
+# The result screen shows the outcome line above the match statistics.
+func update_helper_label() -> void:
+	var lines: String = localization.text(helper_key, helper_values)
+	if not helper_flavor_key.is_empty():
+		lines = localization.text(helper_flavor_key) + "\n" + lines
+	helper_label.text = lines
+	helper_label.position.y = 815.0 if helper_flavor_key.is_empty() else 802.0
+
+
+func update_restart_button() -> void:
+	restart_button.text = localization.text("NEW_BATTLE" if restart_confirm <= 0.0 else "NEW_BATTLE_CONFIRM")
+
+
+# An unfinished battle needs a second, deliberate click before it is discarded.
+func _on_restart_pressed() -> void:
+	if phase == Phase.OVER:
+		new_battle()
+	elif restart_confirm <= 0.0:
+		restart_confirm = RESTART_CONFIRM_TIME
+		update_restart_button()
+	elif restart_confirm <= RESTART_CONFIRM_TIME - RESTART_DOUBLE_CLICK_GUARD:
+		new_battle()
 
 
 func begin_manual_placement() -> void:
@@ -289,6 +320,21 @@ func build_interface() -> void:
 	water_layer.material = water_material
 	add_child(water_layer)
 
+	# Boards lie between the sea and a second pass of the same waves, which washes
+	# over their rims. Ships, marks and captions are drawn above both.
+	board_layer = Node2D.new()
+	board_layer.name = "BoardLayer"
+	board_layer.z_index = -9
+	board_layer.draw.connect(draw_board_surfaces)
+	add_child(board_layer)
+	wash_layer = water_layer.duplicate()
+	wash_layer.name = "BoardWash"
+	wash_layer.z_index = -8
+	var wash_material := water_material.duplicate()
+	wash_material.set_shader_parameter("wash", true)
+	wash_layer.material = wash_material
+	add_child(wash_layer)
+
 	title_label = make_label("МОРСКАЯ ДУЭЛЬ", 34, Color("eaf8ff"), HORIZONTAL_ALIGNMENT_CENTER)
 	title_label.position = Vector2(370, 24)
 	title_label.size = Vector2(700, 50)
@@ -303,6 +349,7 @@ func build_interface() -> void:
 	helper_label = make_label("", 17, Color("91b8c9"), HORIZONTAL_ALIGNMENT_CENTER)
 	helper_label.position = Vector2(170, 815)
 	helper_label.size = Vector2(1100, 28)
+	helper_label.add_theme_constant_override("line_spacing", 0)
 
 	rotate_button = make_button("↻  ГОРИЗОНТАЛЬНО", Vector2(50, 852), Vector2(220, 42), Color("314d5d"))
 	rotate_button.pressed.connect(rotate_manual_ship)
@@ -314,7 +361,7 @@ func build_interface() -> void:
 	start_button = make_button("В БОЙ!", Vector2(880, 852), Vector2(180, 42), Color("c96b35"))
 	start_button.pressed.connect(_on_start_pressed)
 	restart_button = make_button("НОВЫЙ БОЙ", Vector2(610, 852), Vector2(220, 42), Color("287da0"))
-	restart_button.pressed.connect(new_battle)
+	restart_button.pressed.connect(_on_restart_pressed)
 	restart_button.hide()
 	settings_button = make_button("ЗВУК", Vector2(1240, 31), Vector2(140, 40), Color("314d5d"))
 	settings_button.pressed.connect(open_audio_settings)
@@ -584,6 +631,8 @@ func new_battle() -> void:
 	ai_known = make_grid(-1)
 	ai_remaining_lengths = FLEET.duplicate()
 	phase = Phase.PREPARE
+	restart_confirm = 0.0
+	update_restart_button()
 	projectile.clear()
 	impacts.clear()
 	hover_cell = Vector2i(-1, -1)
@@ -692,6 +741,10 @@ func can_place(board: Array, cells: Array[Vector2i]) -> bool:
 
 func _process(delta: float) -> void:
 	sea_time += delta
+	if restart_confirm > 0.0:
+		restart_confirm -= delta
+		if restart_confirm <= 0.0:
+			update_restart_button()
 	animate_ship_models()
 	for impact in impacts:
 		impact.age += delta
@@ -711,6 +764,7 @@ func _process(delta: float) -> void:
 		if ai_delay <= 0.0:
 			begin_ai_shot()
 	queue_redraw()
+	board_layer.queue_redraw()
 
 
 func animate_ship_models() -> void:
@@ -869,10 +923,12 @@ func resolve_shot(attacker: String, cell: Vector2i) -> void:
 
 	if all_ships_sunk(ships, shots):
 		phase = Phase.OVER
+		restart_confirm = 0.0
+		update_restart_button()
 		var player_acc := roundi(100.0 * float(player_hit_count) / float(maxi(1, player_shot_count)))
 		var ai_acc := roundi(100.0 * float(ai_hit_count) / float(maxi(1, ai_shot_count)))
 		set_status("VICTORY" if attacker == "player" else "DEFEAT")
-		set_helper("BATTLE_STATS", [turn_number, player_acc, ai_acc, player_best_streak])
+		set_helper("BATTLE_STATS", [turn_number, player_acc, ai_acc, player_best_streak], "VICTORY_HELPER" if attacker == "player" else "DEFEAT_HELPER")
 		refresh_ship_models()
 		queue_redraw()
 		return
@@ -1081,8 +1137,7 @@ func draw_enemy_fleet_status() -> void:
 		if not is_ship_sunk(enemy_ships[ship_id], enemy_shots):
 			alive += 1
 	var baseline := project_board_point(ENEMY_ORIGIN + Vector2(0, BOARD_SIZE)) + Vector2(0, 33)
-	draw_string(
-		ThemeDB.fallback_font,
+	draw_sea_label(
 		baseline + Vector2(0, 5),
 		localization.text("FLEET_COUNT", [alive]),
 		HORIZONTAL_ALIGNMENT_LEFT,
@@ -1123,14 +1178,19 @@ func draw_background() -> void:
 	draw_line(Vector2(0, 124), Vector2(1440, 124), Color(0.38, 0.78, 0.9, 0.28), 2.0)
 
 
-func draw_board(origin: Vector2, board_title: String, shots: Array) -> void:
-	var title_pos := Vector2(origin.x, project_board_point(origin).y - 64)
-	draw_string(ThemeDB.fallback_font, title_pos, board_title, HORIZONTAL_ALIGNMENT_CENTER, BOARD_SIZE, 22, Color("d7f5ff"))
-	var corners := projected_rect(Rect2(origin, Vector2(BOARD_SIZE, BOARD_SIZE)))
-	var side := PackedVector2Array([corners[3], corners[2], corners[2] + Vector2(0, 12), corners[3] + Vector2(0, 12)])
-	draw_colored_polygon(side, Color("04151f"))
-	draw_colored_polygon(corners, Color("0c516b"))
+func draw_board_surfaces() -> void:
+	draw_board_surface(PLAYER_ORIGIN, "player_corners")
+	draw_board_surface(ENEMY_ORIGIN, "enemy_corners")
 
+
+func draw_board_surface(origin: Vector2, corners_parameter: String) -> void:
+	var corners := projected_rect(Rect2(origin, Vector2(BOARD_SIZE, BOARD_SIZE)))
+	var local_corners := PackedVector2Array()
+	for corner in corners:
+		local_corners.append(corner - wash_layer.position)
+	wash_layer.material.set_shader_parameter(corners_parameter, local_corners)
+
+	board_layer.draw_colored_polygon(corners, Color("0c516b"))
 	for y in GRID:
 		for x in GRID:
 			var rect := Rect2(origin + Vector2(x, y) * CELL + Vector2(1, 1), Vector2(CELL - 2, CELL - 2))
@@ -1138,26 +1198,35 @@ func draw_board(origin: Vector2, board_title: String, shots: Array) -> void:
 			var tile_color := Color(0.035 + pulse, 0.31 + pulse, 0.42 + pulse, 0.78)
 			if (x + y) % 2 == 0:
 				tile_color = tile_color.lightened(0.035)
-			draw_colored_polygon(projected_rect(rect), tile_color)
+			board_layer.draw_colored_polygon(projected_rect(rect), tile_color)
+	for line in range(GRID + 1):
+		var offset := line * CELL
+		board_layer.draw_line(project_board_point(origin + Vector2(offset, 0)), project_board_point(origin + Vector2(offset, BOARD_SIZE)), Color(0.39, 0.78, 0.85, 0.24), 1.0, true)
+		board_layer.draw_line(project_board_point(origin + Vector2(0, offset)), project_board_point(origin + Vector2(BOARD_SIZE, offset)), Color(0.39, 0.78, 0.85, 0.24), 1.0, true)
+	board_layer.draw_polyline(corners + PackedVector2Array([corners[0]]), Color("75c8db"), 2.0, true)
 
+
+# A dark rim keeps captions readable over foam and glints.
+func draw_sea_label(pos: Vector2, text: String, alignment: HorizontalAlignment, width: float, font_size: int, color: Color) -> void:
+	draw_string_outline(ThemeDB.fallback_font, pos, text, alignment, width, font_size, 6, Color(0.012, 0.07, 0.11, 0.85))
+	draw_string(ThemeDB.fallback_font, pos, text, alignment, width, font_size, color)
+
+
+func draw_board(origin: Vector2, board_title: String, shots: Array) -> void:
+	var title_pos := Vector2(origin.x, project_board_point(origin).y - 64)
+	draw_sea_label(title_pos, board_title, HORIZONTAL_ALIGNMENT_CENTER, BOARD_SIZE, 22, Color("d7f5ff"))
 	var ship_viewport := player_ship_viewport if origin == PLAYER_ORIGIN else enemy_ship_viewport
 	if is_instance_valid(ship_viewport):
 		# The viewport camera has already projected the 3D models.
 		draw_texture_rect(ship_viewport.get_texture(), Rect2(origin, Vector2(BOARD_SIZE, BOARD_SIZE)), false)
 
-	for line in range(GRID + 1):
-		var offset := line * CELL
-		draw_line(project_board_point(origin + Vector2(offset, 0)), project_board_point(origin + Vector2(offset, BOARD_SIZE)), Color(0.39, 0.78, 0.85, 0.24), 1.0, true)
-		draw_line(project_board_point(origin + Vector2(0, offset)), project_board_point(origin + Vector2(BOARD_SIZE, offset)), Color(0.39, 0.78, 0.85, 0.24), 1.0, true)
-
-	draw_polyline(corners + PackedVector2Array([corners[0]]), Color("75c8db"), 2.0, true)
 	var grid_letters: String = localization.text("GRID_LETTERS")
 	for x in GRID:
 		var letter_pos := project_board_point(origin + Vector2((x + 0.5) * CELL, 0)) + Vector2(-CELL * 0.5, -11)
-		draw_string(ThemeDB.fallback_font, letter_pos, grid_letters.substr(x, 1), HORIZONTAL_ALIGNMENT_CENTER, CELL, 16, Color("82bbcd"))
+		draw_sea_label(letter_pos, grid_letters.substr(x, 1), HORIZONTAL_ALIGNMENT_CENTER, CELL, 16, Color("82bbcd"))
 	for y in GRID:
 		var number_pos := project_board_point(origin + Vector2(0, y * CELL + CELL * 0.5)) + Vector2(-34, 7)
-		draw_string(ThemeDB.fallback_font, number_pos, str(y + 1), HORIZONTAL_ALIGNMENT_RIGHT, 26, 16, Color("82bbcd"))
+		draw_sea_label(number_pos, str(y + 1), HORIZONTAL_ALIGNMENT_RIGHT, 26, 16, Color("82bbcd"))
 	for y in GRID:
 		for x in GRID:
 			if shots[y][x] == 1:
