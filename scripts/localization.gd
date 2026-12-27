@@ -162,7 +162,13 @@ const STRINGS := {
 var locale := "ru"
 
 
+# On the first launch the game follows the system language, or English if there is no translation.
+static func default_locale(system_language := OS.get_locale_language()) -> String:
+	return system_language if system_language in LOCALES else "en"
+
+
 func setup() -> void:
+	locale = default_locale()
 	var config := ConfigFile.new()
 	if config.load(SETTINGS_PATH) == OK:
 		var saved := str(config.get_value("interface", "language", locale))
